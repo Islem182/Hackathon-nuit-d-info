@@ -13,6 +13,7 @@ import { getMarine, getWeather } from '../services/openMeteo';
 import { SURF_SPOTS, getSpotById } from '../data/spots';
 import { nearestSpot, formatCoords } from '../utils/geo';
 import { formatDate, formatDuration, fmt } from '../utils/format';
+import { brew } from '../services/coffee';
 
 /** Snapshot of live conditions at session start (best effort). */
 async function snapshotConditions(loc) {
@@ -69,8 +70,10 @@ export default function Sessions() {
         location = { lat: geo.coords.lat, lng: geo.coords.lng };
         if (geoNearest && geoNearest.distance <= 3) spot = geoNearest.spot;
       }
-      const conditions = await Promise.race([snapshotConditions(location), new Promise((r) => setTimeout(() => r(null), 6000))]);
-      await startSession({ spot, location, conditions });
+      await brew(async () => {
+        const conditions = await Promise.race([snapshotConditions(location), new Promise((r) => setTimeout(() => r(null), 6000))]);
+        await startSession({ spot, location, conditions });
+      }, { message: 'Reading the ocean before you paddle out…', success: 'Session started, enjoy the waves 🏄' });
       toast('Session started — enjoy the waves!');
     } catch (e) { toast(e.message, 'error'); }
     finally { setBusy(false); }
@@ -79,7 +82,7 @@ export default function Sessions() {
   const onFinish = async () => {
     setBusy(true);
     try {
-      const s = await finishSession({ notes, rating });
+      const s = await brew(finishSession({ notes, rating }), { message: 'Saving your session…', success: 'Session saved ☕' });
       setNotes(''); setRating(null);
       toast(`Session saved: ${formatDuration(s.durationMs)} at ${s.spotName}`);
     } catch (e) { toast(e.message, 'error'); }
@@ -198,7 +201,7 @@ export default function Sessions() {
           </div>
         )}
         <div style={{ marginTop: '1rem' }}>
-          <Notice icon="lock">Sessions are stored on this device. They will sync to Surfrider's data platform once <code>VITE_SURFRIDER_API_URL</code> is configured.</Notice>
+          <Notice icon="lock">Sessions are saved on this device first, then sent to the Ocean Watch server. No network at the beach? They are sent automatically later.</Notice>
         </div>
       </div>
     </section>

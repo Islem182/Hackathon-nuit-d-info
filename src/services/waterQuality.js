@@ -34,11 +34,12 @@ function normalize(raw) {
 
 export async function getWaterQuality({ lat, lng }, { signal } = {}) {
   if (!isWaterQualityConfigured) {
-    throw new ApiError('Water-quality API credentials are missing (VITE_WATER_QUALITY_API_URL / VITE_WATER_QUALITY_API_KEY).', {
+    throw new ApiError('Water-quality API is not configured (VITE_WATER_QUALITY_API_URL).', {
       code: 'missing-credentials',
     });
   }
   const url = `${config.waterQuality.url}/sites/nearest?lat=${lat}&lng=${lng}&radius_km=5`;
-  const raw = await fetchJson(url, { signal, headers: { Authorization: `Bearer ${config.waterQuality.key}` } });
+  const headers = config.waterQuality.key ? { Authorization: `Bearer ${config.waterQuality.key}` } : {};
+  const raw = await fetchJson(url, { signal, headers });
   return normalize(raw);
 }

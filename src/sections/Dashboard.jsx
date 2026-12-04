@@ -47,7 +47,7 @@ function useStats(reports, sessions, rangeDays) {
     S.forEach((s) => { const i = idx[dayKey(s.startedAt)]; if (i != null) timeline[i].sessions++; });
 
     const hours = S.reduce((a, s) => a + (s.durationMs || 0), 0) / 3600e3;
-    const withPhotos = R.filter((r) => r.photos?.length).length;
+    const withPhotos = R.filter((r) => r.photos?.length || r.photoCount).length;
     const highSeverity = R.filter((r) => r.severity === 3).length;
     const spotsSurfed = new Set(S.map((s) => s.spotName)).size;
 
@@ -56,7 +56,7 @@ function useStats(reports, sessions, rangeDays) {
 }
 
 export default function Dashboard() {
-  const { reports, sessions } = useData();
+  const { allReports: reports, allSessions: sessions, serverOnline, pendingCount } = useData();
   const scrollTo = useScrollTo();
   const [range, setRange] = useState(90);
   const st = useStats(reports, sessions, range);
@@ -195,10 +195,12 @@ export default function Dashboard() {
           </div>
         )}
         <div style={{ marginTop: '1rem' }}>
-          <Notice icon={BACKEND_STATUS === 'connected' ? 'cloudUpload' : 'database'}>
-            {BACKEND_STATUS === 'connected'
-              ? 'Records are synchronised with the configured Surfrider data backend.'
-              : <>Showing data collected on <strong>this device</strong>. To aggregate data from all surfers, connect a backend with <code>VITE_SURFRIDER_API_URL</code>.</>}
+          <Notice icon={serverOnline ? 'cloudUpload' : 'database'}>
+            {BACKEND_STATUS !== 'connected'
+              ? <>Showing data collected on <strong>this device</strong> only.</>
+              : serverOnline
+                ? <>Showing data from <strong>all surfers</strong>, synchronised with the Ocean Watch server.{pendingCount ? ` ${pendingCount} record(s) from this device will be sent automatically.` : ''}</>
+                : <>The server is unreachable right now: showing data from <strong>this device</strong>. Nothing is lost: {pendingCount || 'new'} record(s) will be sent automatically when it is back.</>}
           </Notice>
         </div>
       </div>

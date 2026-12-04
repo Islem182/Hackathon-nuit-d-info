@@ -14,6 +14,7 @@ import { SURF_SPOTS, getSpotById } from '../data/spots';
 import { useData } from '../services/DataContext';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { compressImage } from '../services/image';
+import { brew } from '../services/coffee';
 import { nearestSpot, formatCoords } from '../utils/geo';
 import { formatDate, toLocalInput } from '../utils/format';
 
@@ -63,7 +64,7 @@ export default function Report() {
     const list = Array.from(files || []).slice(0, MAX_PHOTOS - f.photos.length);
     if (!list.length) { if (f.photos.length >= MAX_PHOTOS) toast(`Maximum ${MAX_PHOTOS} photos per report.`, 'error'); return; }
     setPhotoBusy(true);
-    const results = await Promise.allSettled(list.map((file) => compressImage(file)));
+    const results = await brew(Promise.allSettled(list.map((file) => compressImage(file))), { compact: true, quiet: true, message: 'Compressing your photos…' });
     const ok = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
     results.filter((r) => r.status === 'rejected').forEach((r) => toast(r.reason.message, 'error'));
     setF((x) => ({ ...x, photos: [...x.photos, ...ok].slice(0, MAX_PHOTOS) }));
@@ -78,14 +79,14 @@ export default function Report() {
     if (Object.keys(errs).length) { toast('Please fix the highlighted fields.', 'error'); return; }
     setBusy(true);
     try {
-      await addReport({
+      await brew(addReport({
         types: f.types, severity: f.severity, description: f.description.trim(),
         observedAt: new Date(f.observedAt).toISOString(),
         location: { ...location, source: f.locMode, accuracy: f.locMode === 'gps' ? geo.coords?.accuracy ?? null : null },
         spotId: near && near.distance <= 5 ? near.spot.id : null,
         spotName: near && near.distance <= 5 ? near.spot.name : 'Unlisted location',
         photos: f.photos,
-      });
+      }), { message: 'Sending your report…', success: 'Report recorded, thank you ☕', error: 'Oops! The coffee spilled: report not saved.' });
       toast('Thank you! Your report has been recorded.');
       setF(emptyForm()); setErrors({});
     } catch (err) {

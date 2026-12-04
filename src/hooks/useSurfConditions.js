@@ -1,12 +1,16 @@
 import { useMemo } from 'react';
 import { useAsync } from './useAsync';
+import { brew } from '../services/coffee';
 import { getMarine, getWeather, zipHourly, findTideExtremes, rateConditions, parseOffshore } from '../services/openMeteo';
 
 /** Live weather + marine data for a spot, merged and derived. */
 export function useSurfConditions(spot) {
   const res = useAsync(
     async (signal) => {
-      const [weather, marine] = await Promise.allSettled([getWeather(spot, { signal }), getMarine(spot, { signal })]);
+      const [weather, marine] = await brew(
+        Promise.allSettled([getWeather(spot, { signal }), getMarine(spot, { signal })]),
+        { compact: true, quiet: true, message: 'Checking the swell…' }
+      );
       if (weather.status === 'rejected' && marine.status === 'rejected') throw weather.reason;
       return {
         weather: weather.status === 'fulfilled' ? weather.value : null,

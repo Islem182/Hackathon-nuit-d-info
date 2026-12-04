@@ -17,8 +17,8 @@ export default function Footer() {
           <ul className="footer__list">
             <li>Weather &amp; marine forecasts: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</li>
             <li>Map tiles: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</li>
-            <li>Water quality API: <span className="badge">{WATER_QUALITY_STATUS === 'connected' ? 'connected' : 'not configured'}</span></li>
-            <li>Data backend: <span className="badge">{BACKEND_STATUS === 'connected' ? 'connected' : 'local device only'}</span></li>
+            <li>Official water quality: <span className="badge">{WATER_QUALITY_STATUS === 'connected' ? 'data.gouv.fr' : 'off'}</span></li>
+            <li>Data backend: <span className="badge">{BACKEND_STATUS === 'connected' ? 'Ocean Watch server' : 'local device only'}</span></li>
           </ul>
         </div>
       </div>

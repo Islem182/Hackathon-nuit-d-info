@@ -9,12 +9,19 @@ prepare their sessions while collecting environmental data to monitor ocean poll
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # production build in dist/
-npm run preview    # serve the production build
+npm run dev        # website on http://localhost:5173 + backend started automatically
 ```
 
-Requires Node 18+. No API keys are needed to run it.
+That is all: no configuration file is needed.
+
+```bash
+npm start          # production: builds the site and serves site + API on http://localhost:8787
+```
+
+**Deploy online (one click):** on [Render](https://render.com), choose *New + → Blueprint* and pick this
+repository. `render.yaml` builds the site and runs the server on a single public URL.
+
+Requires Node 18+. No API keys are needed.
 
 ## Stack
 
@@ -65,14 +72,52 @@ Requires Node 18+. No API keys are needed to run it.
   With no data, you see empty states, never sample numbers.
 - `src/data/spots.js` holds geography and break descriptions only, with no environmental values.
 
-## Integrations that need credentials
+## Backend (included)
 
-Copy `.env.example` to `.env.local`:
+`server/index.js` is a Node.js backend with no dependencies. `npm run dev` starts it automatically,
+and the app reaches it on the same address under `/api`.
+
+- **Collects the data**: every finished session and pollution report is sent to the server, so the
+  dashboard and the spot indicators show data from **all surfers**, not just this browser.
+- **Works offline**: records are saved on the device first. If the upload fails (no network at the
+  beach, server down), they are **sent again automatically** when the app opens, when the network comes
+  back, and every minute. The server ignores duplicates, so retries are safe.
+- **Official water quality**: on start-up the server downloads the official dataset
+  *Qualité des sites de baignade* (Ministère de la Santé, on data.gouv.fr), keeps a copy for 30 days,
+  and answers with the classification of the nearest monitored site. These classifications only cover
+  the summer bathing season, which is exactly the gap Surfrider wants to close.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/sessions`, `POST /api/reports` | receive a record (validated; same `id` = update, never a duplicate) |
+| `GET /api/sessions`, `GET /api/reports` | all records (`?photos=1` to include report photos) |
+| `GET /api/stats` | totals for Surfrider analysts: sessions, hours in the water, off-season sessions, reports by type and spot |
+| `GET /api/sites/nearest?lat=&lng=` | official bathing-water classification near a point |
+| `GET /api/health` | health check |
+
+Optional server settings: `PORT`, `API_KEY` (then required as `Authorization: Bearer …` on POST),
+`CORS_ORIGIN`, `DATA_DIR` (default `server/data`, ignored by Git), `QSB_CSV_URL` (direct link to the
+official CSV if the data.gouv.fr lookup changes).
+
+## Loading screens: Litha Coffee Surf
+
+Every real wait uses our **Litha Coffee Loading** challenge component (`src/services/coffee.js`, library in
+`src/vendor/litha-coffee-surf/`): a surfer rides a sea under a latte sun.
+
+- Starting a session (live conditions snapshot), sending a report: full-screen loader with a success jump.
+- Live conditions, photo compression, official water quality: compact loader that leaves the page usable.
+- Errors: the sea turns stormy and the surfer wipes out.
+- It never shows a fake percentage, and stays hidden for operations shorter than 220 ms.
+- Theme `waves` matches the official palette; `coffee` is the espresso-sea variant (one word in `src/services/coffee.js`).
+
+## Optional settings
+
+Nothing is required. To point the app elsewhere, copy `.env.example` to `.env.local`:
 
 | Variable | Purpose | Status by default |
 |---|---|---|
-| `VITE_WATER_QUALITY_API_URL` / `_KEY` | Official bathing-water results per spot (`src/services/waterQuality.js`, contract documented there) | **Missing**: UI shows "not connected" |
-| `VITE_SURFRIDER_API_URL` / `_KEY` | Backend that receives `POST /sessions` and `POST /reports` (`src/services/backend.js`) | **Missing**: data stays on device, records flagged `synced: false` |
+| `VITE_WATER_QUALITY_API_URL` / `_KEY` | Another bathing-water provider (`src/services/waterQuality.js`) | Defaults to the included server (`/api`) |
+| `VITE_SURFRIDER_API_URL` / `_KEY` | Another data backend; `off` keeps data on the device only | Defaults to the included server (`/api`) |
 | `VITE_OPEN_METEO_*_URL` | Override Open-Meteo endpoints | Optional |
 
 ## Project structure

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import ErrorBoundary from '../components/ui/ErrorBoundary';
 import Icon from '../components/ui/Icon';
@@ -8,6 +8,7 @@ import { useSelectedSpot } from '../services/SpotContext';
 import { useSurfConditions } from '../hooks/useSurfConditions';
 import { degToCompass } from '../utils/geo';
 import { fmt } from '../utils/format';
+import { coffee } from '../services/coffee';
 
 const OceanScene = lazy(() => import('../components/three/OceanScene'));
 
@@ -20,7 +21,8 @@ function canRender3D() {
 }
 
 /** Lightweight animated fallback for devices without WebGL / reduced motion. */
-function StaticOcean() {
+function StaticOcean({ onShown }) {
+  useEffect(() => { onShown?.(); }, []);
   return (
     <div className="ocean-fallback" aria-hidden="true">
       <div className="ocean-fallback__sun" />
@@ -73,12 +75,33 @@ export default function Hero() {
   const contentOpacity = useTransform(scrollY, [0, 520], [1, 0]);
   const canvasScale = useTransform(scrollY, [0, 900], [1, 1.08]);
 
+  // Opening screen = our Litha Coffee Surf loader, shown while the 3D ocean really prepares
+  // (code download + shader compilation, until the first rendered frame).
+  const opening = useRef(false); // true while the opening loader is held by the hero
+  useEffect(() => {
+    if (!use3D) return;
+    coffee.show('Rendering the ocean…', { immediate: true });
+    opening.current = true;
+    const safety = setTimeout(() => setReady(true), 20000); // never block the page
+    return () => {
+      clearTimeout(safety);
+      if (opening.current) { opening.current = false; coffee.hide(); }
+    };
+  }, [use3D]);
+
+  useEffect(() => {
+    if (!ready || !opening.current) return;
+    opening.current = false;
+    coffee.complete('Your coffee is ready ☕ Ride the waves!');
+    coffee.hide({ linger: 900 });
+  }, [ready]);
+
   let i = 0;
   return (
     <section id="home" className="hero">
       <motion.div className="hero__stage" style={{ scale: canvasScale }}>
         {use3D ? (
-          <ErrorBoundary fallback={<StaticOcean />}>
+          <ErrorBoundary fallback={<StaticOcean onShown={() => setReady(true)} />}>
             <Suspense fallback={<StaticOcean />}>
               <OceanScene onReady={() => setReady(true)} />
             </Suspense>
@@ -87,10 +110,6 @@ export default function Hero() {
           <StaticOcean />
         )}
       </motion.div>
-      <div className={`hero__loader ${ready || !use3D ? 'is-done' : ''}`} aria-hidden="true">
-        <div className="hero__loader-bar"><span /></div>
-        <span>Rendering the ocean</span>
-      </div>
       <div className="hero__shade" aria-hidden="true" />
       <div className="hero__vignette" aria-hidden="true" />
 

@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { kvGet, kvSet } from './db';
-import { pushRecord } from './backend';
+import { fetchCommunity, pushRecord, isBackendConfigured } from './backend';
 import { uid } from '../utils/format';
 
 /**
@@ -38,19 +38,87 @@ export function DataProvider({ children }) {
     catch (e) { setError(e); throw e; }
   }, []);
 
-  const trySync = useCallback(async (collection, record, setter, key) => {
+  // --- backend sync ---------------------------------------------------
+  // Records are saved on the device first, then uploaded. Anything that could
+  // not be sent (offline at the beach, server down) is retried later.
+  const inFlight = useRef(new Set());
+  const [syncTick, setSyncTick] = useState(0);
+  const latest = useRef({ sessions, reports });
+  latest.current = { sessions, reports };
+
+  const trySync = useCallback(async (collection, record, setter) => {
+    if (!isBackendConfigured || inFlight.current.has(record.id)) return false;
+    inFlight.current.add(record.id);
     try {
       const { synced } = await pushRecord(collection, record);
-      if (!synced) return;
-      setter((list) => {
-        const next = list.map((x) => (x.id === record.id ? { ...x, synced: true } : x));
-        persist(key, next).catch(() => {});
-        return next;
-      });
+      if (!synced) return false;
+      setter((list) => list.map((x) => (x.id === record.id ? { ...x, synced: true } : x)));
+      setSyncTick((t) => t + 1); // persisted by the effect below
+      return true;
     } catch (e) {
-      console.warn(`[sync] ${collection} upload failed, kept locally`, e);
+      console.warn(`[sync] ${collection} upload failed, kept locally and will retry`, e);
+      return false;
+    } finally {
+      inFlight.current.delete(record.id);
     }
-  }, [persist]);
+  }, []);
+
+  // write the "synced" flags to storage once React has applied them
+  useEffect(() => {
+    if (!syncTick) return;
+    Promise.all([kvSet(KEYS.sessions, latest.current.sessions), kvSet(KEYS.reports, latest.current.reports)]).catch(() => {});
+  }, [syncTick]);
+
+  const syncPending = useCallback(async () => {
+    if (!isBackendConfigured || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    const { sessions: s, reports: r } = latest.current;
+    for (const rec of s.filter((x) => x.synced === false)) await trySync('sessions', rec, setSessions);
+    for (const rec of r.filter((x) => x.synced === false)) await trySync('reports', rec, setReports);
+  }, [trySync]);
+
+  const pendingCount = sessions.filter((x) => x.synced === false).length + reports.filter((x) => x.synced === false).length;
+
+  // --- data from every surfer (for the dashboard and the spot indicators) ---
+  const [community, setCommunity] = useState({ sessions: [], reports: [] });
+  const [serverOnline, setServerOnline] = useState(null); // null = not checked yet
+  const refreshCommunity = useCallback(async () => {
+    if (!isBackendConfigured) return;
+    try {
+      const data = await fetchCommunity();
+      if (data) setCommunity(data);
+      setServerOnline(true);
+    } catch {
+      setServerOnline(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'ready' || !isBackendConfigured) return;
+    refreshCommunity();
+    const t = setInterval(refreshCommunity, 120000);
+    return () => clearInterval(t);
+  }, [status, refreshCommunity]);
+
+  // refresh once uploads have gone through
+  useEffect(() => { if (syncTick) refreshCommunity(); }, [syncTick, refreshCommunity]);
+
+  // local records first (they hold the photos), then everything else from the server
+  const merge = (local, remote) => {
+    const ids = new Set(local.map((x) => x.id));
+    return [...local, ...remote.filter((x) => !ids.has(x.id))];
+  };
+  const allSessions = useMemo(() => merge(sessions, community.sessions), [sessions, community.sessions]);
+  const allReports = useMemo(() => merge(reports, community.reports), [reports, community.reports]);
+
+  // retry: when data is loaded, when the network comes back, and every minute while something is pending
+  useEffect(() => {
+    if (status !== 'ready' || !isBackendConfigured) return;
+    syncPending();
+    const onOnline = () => syncPending();
+    window.addEventListener('online', onOnline);
+    const timer = pendingCount ? setInterval(syncPending, 60000) : null;
+    return () => { window.removeEventListener('online', onOnline); if (timer) clearInterval(timer); };
+  }, [status, pendingCount > 0, syncPending]);
 
   // --- sessions -----------------------------------------------------
   const startSession = useCallback(async ({ spot, location, conditions }) => {
@@ -76,7 +144,7 @@ export function DataProvider({ children }) {
     setSessions(next);
     setActiveSession(null);
     await Promise.all([persist(KEYS.sessions, next), persist(KEYS.active, null)]);
-    trySync('sessions', done, setSessions, KEYS.sessions);
+    trySync('sessions', done, setSessions);
     return done;
   }, [activeSession, sessions, persist, trySync]);
 
@@ -97,7 +165,7 @@ export function DataProvider({ children }) {
     const next = [r, ...reports];
     setReports(next);
     await persist(KEYS.reports, next);
-    trySync('reports', r, setReports, KEYS.reports);
+    trySync('reports', r, setReports);
     return r;
   }, [reports, persist, trySync]);
 
@@ -108,9 +176,10 @@ export function DataProvider({ children }) {
   }, [reports, persist]);
 
   const value = useMemo(() => ({
-    status, error, sessions, reports, activeSession,
+    status, error, sessions, reports, activeSession, pendingCount, syncPending,
+    allSessions, allReports, serverOnline,
     startSession, finishSession, cancelSession, deleteSession, addReport, deleteReport,
-  }), [status, error, sessions, reports, activeSession, startSession, finishSession, cancelSession, deleteSession, addReport, deleteReport]);
+  }), [status, error, sessions, reports, activeSession, pendingCount, syncPending, allSessions, allReports, serverOnline, startSession, finishSession, cancelSession, deleteSession, addReport, deleteReport]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

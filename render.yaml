@@ -1,0 +1,13 @@
+# One-click deploy on Render (https://render.com): New + > Blueprint > pick this repository.
+# Serves the website and the API on one URL.
+services:
+  - type: web
+    name: ocean-watch
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"

@@ -14,6 +14,7 @@ import { useSelectedSpot } from '../services/SpotContext';
 import { useScrollTo } from '../components/layout/SmoothScroll';
 import { useAsync } from '../hooks/useAsync';
 import { getWaterQuality, WATER_QUALITY_STATUS } from '../services/waterQuality';
+import { brew } from '../services/coffee';
 import { distanceKm } from '../utils/geo';
 import { formatDate } from '../utils/format';
 
@@ -39,12 +40,15 @@ function usePollutionBySpot(reports) {
 const LEVEL_TEXT = ['No recent community reports', 'Low — isolated reports', 'Moderate — repeated reports', 'High — frequent or severe reports'];
 
 function WaterQualityPanel({ spot }) {
-  const res = useAsync((signal) => getWaterQuality(spot, { signal }), [spot.id], { enabled: WATER_QUALITY_STATUS === 'connected' });
+  const res = useAsync(
+    (signal) => brew(getWaterQuality(spot, { signal }), { compact: true, quiet: true, message: 'Fetching official water quality…' }),
+    [spot.id],
+    { enabled: WATER_QUALITY_STATUS === 'connected' }
+  );
   if (WATER_QUALITY_STATUS !== 'connected') {
     return (
       <Notice icon="plug">
-        <strong>Official water-quality API not connected.</strong> Add <code>VITE_WATER_QUALITY_API_URL</code> and{' '}
-        <code>VITE_WATER_QUALITY_API_KEY</code> to <code>.env.local</code> to show lab-tested bathing-water results here.
+        <strong>Official water quality is turned off</strong> for this build.
       </Notice>
     );
   }
@@ -55,14 +59,17 @@ function WaterQualityPanel({ spot }) {
   return (
     <div className="stack" style={{ gap: '.4rem' }}>
       <div className="row between"><span className="small">{q.siteName}</span><span className="badge badge--accent">{q.classification ?? 'n/a'}</span></div>
-      <div className="small muted">E. coli: {q.ecoli ?? '—'} cfu/100 ml · Enterococci: {q.enterococci ?? '—'} cfu/100 ml</div>
-      <div className="small muted">Sampled {q.sampledAt ? formatDate(q.sampledAt) : '—'} · {q.source}</div>
+      {(q.ecoli != null || q.enterococci != null) && (
+        <div className="small muted">E. coli: {q.ecoli ?? '—'} cfu/100 ml · Enterococci: {q.enterococci ?? '—'} cfu/100 ml</div>
+      )}
+      <div className="small muted">{q.sampledAt ? `Sampled ${formatDate(q.sampledAt)} · ` : ''}{q.source}</div>
+      <div className="small muted">Official checks only cover the summer bathing season.</div>
     </div>
   );
 }
 
 export default function Spots() {
-  const { reports } = useData();
+  const { allReports: reports } = useData();
   const { spotId, setSpotId } = useSelectedSpot();
   const scrollTo = useScrollTo();
   const pollution = usePollutionBySpot(reports);
