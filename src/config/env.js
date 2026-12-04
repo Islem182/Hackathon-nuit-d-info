@@ -17,6 +17,10 @@ export const config = {
     url: clean(env.VITE_WATER_QUALITY_API_URL) || '/api',
     key: clean(env.VITE_WATER_QUALITY_API_KEY),
   },
+  // Accounts + AI human check live on the Ocean Watch server (session cookie, same origin).
+  auth: {
+    url: clean(env.VITE_AUTH_API_URL) || '/api',
+  },
   backend: {
     url: clean(env.VITE_SURFRIDER_API_URL) === 'off' ? '' : clean(env.VITE_SURFRIDER_API_URL) || '/api',
     key: clean(env.VITE_SURFRIDER_API_KEY),

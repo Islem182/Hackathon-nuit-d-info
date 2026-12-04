@@ -10,9 +10,26 @@ import { uid } from '../utils/format';
  */
 const DataContext = createContext(null);
 
-const KEYS = { sessions: 'sessions', reports: 'reports', active: 'activeSession' };
+const LEGACY_KEYS = { sessions: 'sessions', reports: 'reports', active: 'activeSession' };
+const LEGACY_OWNER = 'legacyDataOwner';
+// each account keeps its own on-device data
+const keysFor = (userId) => (userId
+  ? { sessions: `u:${userId}:sessions`, reports: `u:${userId}:reports`, active: `u:${userId}:activeSession` }
+  : LEGACY_KEYS);
 
-export function DataProvider({ children }) {
+/** Loads this account's data; data saved before accounts existed goes to the first account that signs in. */
+async function loadData(userId, KEYS) {
+  const [s, r, a] = await Promise.all([kvGet(KEYS.sessions, null), kvGet(KEYS.reports, null), kvGet(KEYS.active, null)]);
+  if (!userId || s !== null || r !== null || (await kvGet(LEGACY_OWNER, null))) return [s || [], r || [], a];
+  const [ls, lr, la] = await Promise.all([kvGet(LEGACY_KEYS.sessions, []), kvGet(LEGACY_KEYS.reports, []), kvGet(LEGACY_KEYS.active, null)]);
+  await kvSet(LEGACY_OWNER, userId);
+  if (!ls.length && !lr.length && !la) return [[], [], null];
+  await Promise.all([kvSet(KEYS.sessions, ls), kvSet(KEYS.reports, lr), kvSet(KEYS.active, la)]);
+  return [ls, lr, la];
+}
+
+export function DataProvider({ children, userId = null }) {
+  const KEYS = useMemo(() => keysFor(userId), [userId]);
   const [sessions, setSessions] = useState([]);
   const [reports, setReports] = useState([]);
   const [activeSession, setActiveSession] = useState(null);
@@ -21,7 +38,7 @@ export function DataProvider({ children }) {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([kvGet(KEYS.sessions, []), kvGet(KEYS.reports, []), kvGet(KEYS.active, null)])
+    loadData(userId, KEYS)
       .then(([s, r, a]) => {
         if (!alive) return;
         setSessions(Array.isArray(s) ? s : []);
@@ -31,7 +48,7 @@ export function DataProvider({ children }) {
       })
       .catch((e) => { if (alive) { setError(e); setStatus('error'); } });
     return () => { alive = false; };
-  }, []);
+  }, [userId, KEYS]);
 
   const persist = useCallback(async (key, value) => {
     try { await kvSet(key, value); setError(null); }
@@ -67,7 +84,7 @@ export function DataProvider({ children }) {
   useEffect(() => {
     if (!syncTick) return;
     Promise.all([kvSet(KEYS.sessions, latest.current.sessions), kvSet(KEYS.reports, latest.current.reports)]).catch(() => {});
-  }, [syncTick]);
+  }, [syncTick, KEYS]);
 
   const syncPending = useCallback(async () => {
     if (!isBackendConfigured || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
@@ -131,7 +148,7 @@ export function DataProvider({ children }) {
     setActiveSession(s);
     await persist(KEYS.active, s);
     return s;
-  }, [persist]);
+  }, [persist, KEYS]);
 
   const finishSession = useCallback(async ({ notes = '', rating = null } = {}) => {
     if (!activeSession) return null;
@@ -146,18 +163,18 @@ export function DataProvider({ children }) {
     await Promise.all([persist(KEYS.sessions, next), persist(KEYS.active, null)]);
     trySync('sessions', done, setSessions);
     return done;
-  }, [activeSession, sessions, persist, trySync]);
+  }, [activeSession, sessions, persist, trySync, KEYS]);
 
   const cancelSession = useCallback(async () => {
     setActiveSession(null);
     await persist(KEYS.active, null);
-  }, [persist]);
+  }, [persist, KEYS]);
 
   const deleteSession = useCallback(async (id) => {
     const next = sessions.filter((s) => s.id !== id);
     setSessions(next);
     await persist(KEYS.sessions, next);
-  }, [sessions, persist]);
+  }, [sessions, persist, KEYS]);
 
   // --- reports ------------------------------------------------------
   const addReport = useCallback(async (input) => {
@@ -167,13 +184,13 @@ export function DataProvider({ children }) {
     await persist(KEYS.reports, next);
     trySync('reports', r, setReports);
     return r;
-  }, [reports, persist, trySync]);
+  }, [reports, persist, trySync, KEYS]);
 
   const deleteReport = useCallback(async (id) => {
     const next = reports.filter((r) => r.id !== id);
     setReports(next);
     await persist(KEYS.reports, next);
-  }, [reports, persist]);
+  }, [reports, persist, KEYS]);
 
   const value = useMemo(() => ({
     status, error, sessions, reports, activeSession, pendingCount, syncPending,

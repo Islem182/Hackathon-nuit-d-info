@@ -1,0 +1,15 @@
+/* Signed-in account menu in the navbar + splash shown while the session is checked. */
+.nav__account { position: relative; }
+.nav__avatar { display: inline-flex; align-items: center; gap: .55rem; padding: .3rem .75rem .3rem .3rem; border-radius: 999px; border: 1px solid var(--glass-border); background: rgba(var(--navy-rgb), .5); color: var(--mist); cursor: pointer; font: 600 .85rem/1 var(--font-display); transition: border-color .2s, background .2s; }
+.nav__avatar:hover, .nav__avatar[aria-expanded="true"] { border-color: var(--sky); background: rgba(var(--sky-rgb), .15); }
+.nav__initials { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--sky); color: var(--navy); font-size: .78rem; letter-spacing: .02em; }
+.nav__account-name { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav__menu { position: absolute; right: 0; top: calc(100% + .6rem); min-width: 240px; padding: .9rem; border-radius: var(--radius-sm); border: 1px solid var(--glass-border); background: rgba(var(--abyss-rgb), .96); backdrop-filter: blur(18px); box-shadow: var(--shadow); display: grid; gap: .7rem; z-index: 120; }
+.nav__menu-user strong { display: block; color: var(--mist); font-family: var(--font-display); }
+.nav__menu-user span { font-size: .8rem; color: var(--text-muted); word-break: break-all; }
+.nav__menu .btn { width: 100%; justify-content: center; }
+.nav__mobile-account { margin-top: 1.5rem; display: grid; gap: .6rem; color: var(--text-muted); font-size: .9rem; }
+.nav__mobile-account .btn { margin-top: 0; }
+@media (max-width: 1080px) { .nav__account { display: none; } }
+
+.auth-splash { min-height: 100vh; display: grid; place-items: center; background: var(--abyss); }

@@ -1,7 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion';
 import { useScrollTo } from './SmoothScroll';
 import { useData } from '../../services/DataContext';
+import { useAuth } from '../../services/AuthContext';
+
+const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+
+/** Signed-in user + sign out (desktop). */
+function AccountMenu() {
+  const { user, signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  if (!user) return null;
+  return (
+    <div className="nav__account" ref={ref}>
+      <button type="button" className="nav__avatar" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="nav__initials" aria-hidden="true">{initials(user.name)}</span>
+        <span className="nav__account-name">{user.name.split(' ')[0]}</span>
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div className="nav__menu" role="menu" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
+            <div className="nav__menu-user"><strong>{user.name}</strong><span>{user.email}</span></div>
+            <button type="button" role="menuitem" className="btn btn--sm btn--ghost" onClick={signOut}>Sign out</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 export const NAV_ITEMS = [
   { id: 'conditions', label: 'Conditions' },
@@ -15,6 +50,7 @@ export const NAV_ITEMS = [
 export default function Navbar() {
   const scrollTo = useScrollTo();
   const { activeSession } = useData();
+  const { user, signOut } = useAuth();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState('');
@@ -54,6 +90,7 @@ export default function Navbar() {
           ))}
         </nav>
         <button className="btn btn--sm nav__cta" onClick={() => go('report')}>Report pollution</button>
+        <AccountMenu />
         <button className="nav__burger" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <span /><span /><span />
         </button>
@@ -67,6 +104,12 @@ export default function Navbar() {
               </motion.a>
             ))}
             <button className="btn" onClick={() => go('report')}>Report pollution</button>
+            {user && (
+              <div className="nav__mobile-account">
+                <span>Signed in as <strong>{user.name}</strong> · {user.email}</span>
+                <button className="btn btn--ghost" onClick={() => { setOpen(false); signOut(); }}>Sign out</button>
+              </div>
+            )}
           </motion.nav>
         )}
       </AnimatePresence>

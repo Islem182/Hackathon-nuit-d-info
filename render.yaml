@@ -11,3 +11,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      - key: TRUST_PROXY
+        value: "1"
+      # optional, for LLM-written questions and verdicts in the human check:
+      - key: GROQ_API_KEY
+        sync: false

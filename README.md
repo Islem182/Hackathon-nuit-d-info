@@ -94,10 +94,51 @@ and the app reaches it on the same address under `/api`.
 | `GET /api/stats` | totals for Surfrider analysts: sessions, hours in the water, off-season sessions, reports by type and spot |
 | `GET /api/sites/nearest?lat=&lng=` | official bathing-water classification near a point |
 | `GET /api/health` | health check |
+| `/api/auth/*` | accounts and the AI human check (see below) |
 
 Optional server settings: `PORT`, `API_KEY` (then required as `Authorization: Bearer …` on POST),
 `CORS_ORIGIN`, `DATA_DIR` (default `server/data`, ignored by Git), `QSB_CSV_URL` (direct link to the
 official CSV if the data.gouv.fr lookup changes).
+
+## Accounts and AI human check (BYTE / DETECTIVE)
+
+The app is only available to signed-in surfers. **Sign in** and **Sign up** (`/signin`, `/signup`) never finish
+on the form alone: each one opens a real interrogation by **Detective BYTE**, the AI human-verification module
+of the team (BYTE_DETECTIVE). It asks 5 to 8 everyday questions and scores how human the answers read.
+
+- **Verification passes** (AI suspicion ≤ `VERIFICATION_MAX_SCORE`, default 63, which means anything except
+  a "likely AI" verdict): the server creates the account (sign up), opens a 7-day session in an **HttpOnly
+  cookie** and the app opens.
+- **Verification fails**: the verdict is shown, no account and no session are created, and access stays closed.
+- The interrogation is tied to the attempt on the server, so the browser cannot swap in another conversation.
+  It survives a page reload and expires after 30 minutes.
+
+How it is built:
+
+- `server/verification/` holds the module's `conversationService.js`, `analysisService.js` and `aiService.js`,
+  **copied unchanged**. They analyse each answer (AI phrasing, spontaneity markers, sentence rhythm,
+  repetitions and contradictions across turns) and, when a key is set, ask an LLM (Groq, Gemini or OpenAI)
+  for questions and the verdict. Without a key they use their built-in engine. The engine in use is shown in the chat.
+- `server/auth.js`: accounts (`server/data/users.json`, passwords hashed with **scrypt**), sessions (only a
+  SHA-256 of the token is stored), rate limits (sign-in attempts, failed passwords, failed verifications) and
+  the challenge routes. It needs no dependencies: the module's Express routes were replaced by the existing
+  Node server.
+- `src/auth/AuthScreen.jsx` holds the forms, validated in the browser and again on the server.
+  `src/verification/` is the module's interface (chat, AI-suspicion meter, mascot, verdict, EN/FR texts),
+  rebuilt with the Ocean Watch styles.
+- Sessions, reports and `/api/stats` now need a signed-in user, or `Authorization: Bearer <API_KEY>` for
+  analysts' scripts. Each record is stamped with the author's `userId` on the server. Data saved in the browser
+  is kept per account, and data saved before accounts existed goes to the first account that signs in on that device.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/auth/signup`, `POST /api/auth/signin` | check the form, then open a human-check challenge |
+| `GET /api/auth/challenge/:id`, `POST /api/auth/challenge/:id/answer`, `…/cancel` | the interrogation (verdict on the last answer: 200 passed, 403 refused) |
+| `GET /api/auth/me`, `POST /api/auth/signout` | current user, sign out |
+| `GET /api/verification/health` | AI engine in use and pass threshold |
+
+Server settings for this feature (in `.env`, never prefixed with `VITE_`): `GROQ_API_KEY` / `GEMINI_API_KEY` /
+`OPENAI_API_KEY` (optional), `VERIFICATION_MAX_SCORE`, `TRUST_PROXY=1` behind a proxy. See `.env.example`.
 
 ## Loading screens: Litha Coffee Surf
 

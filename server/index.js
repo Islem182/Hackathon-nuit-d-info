@@ -21,13 +21,19 @@
  *   GET  /sessions            all sessions
  *   GET  /reports             all reports (photos removed; add ?photos=1 to include them)
  *   GET  /stats               aggregated figures for Surfrider analysts
+ *   /auth/* + /verification/health   accounts and the AI human check (see server/auth.js)
+ *
+ * Sessions, reports and stats need a signed-in user (session cookie) or, when API_KEY is set,
+ * "Authorization: Bearer <API_KEY>" (for analysts' scripts).
  *
  * POSTs are idempotent on `id`: the app can safely retry after a network error.
  */
+import './env.js';
 import { createServer } from 'node:http';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
+import { createAuth } from './auth.js';
 
 const PORT = Number(process.env.PORT) || 8787;
 const API_KEY = (process.env.API_KEY || '').trim();
@@ -294,6 +300,7 @@ function readBody(req) {
 }
 
 const authorized = (req) => !API_KEY || req.headers.authorization === `Bearer ${API_KEY}`;
+const hasApiKey = (req) => Boolean(API_KEY) && req.headers.authorization === `Bearer ${API_KEY}`;
 
 /* ---------- stats ---------- */
 
@@ -334,6 +341,8 @@ async function stats() {
 
 await mkdir(DATA_DIR, { recursive: true });
 
+const auth = createAuth({ load, save, send, readBody });
+
 const server = createServer(async (req, res) => {
   cors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -343,17 +352,23 @@ const server = createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && name === 'health') return send(res, 200, { ok: true, time: new Date().toISOString(), officialSites: sites?.length ?? 0 });
-    if (req.method === 'GET' && name === 'stats') return send(res, 200, await stats());
+    if (await auth.handle(req, res, name)) return;
     if (req.method === 'GET' && name === 'sites/nearest') {
       const [code, body] = await nearestSite(url);
       return send(res, code, body);
     }
 
     const validate = COLLECTIONS[name];
-    if (!validate) {
+    if (!validate && name !== 'stats') {
       if (!isApi && (req.method === 'GET' || req.method === 'HEAD') && (await serveStatic(req, res, url.pathname))) return;
       return send(res, 404, { message: 'Not found' });
     }
+
+    // collected data is only for signed-in surfers (or analysts holding the API key)
+    const user = await auth.currentUser(req);
+    if (!user && !hasApiKey(req)) return send(res, 401, { message: 'Sign in required' });
+    if (req.method === 'GET' && name === 'stats') return send(res, 200, await stats());
+    if (!validate) return send(res, 405, { message: 'Method not allowed' });
 
     if (req.method === 'GET') {
       const list = await load(name);
@@ -370,8 +385,10 @@ const server = createServer(async (req, res) => {
       if (errors.length) return send(res, 422, { message: `Invalid fields: ${errors.join(', ')}`, fields: errors });
 
       const list = await load(name);
-      const record = { ...body, synced: true, receivedAt: new Date().toISOString() };
       const i = list.findIndex((x) => x.id === body.id);
+      if (i >= 0 && user && list[i].userId && list[i].userId !== user.id) return send(res, 403, { message: 'This record belongs to another account' });
+      // the author comes from the session, never from the request body
+      const record = { ...body, userId: user ? user.id : (i >= 0 ? list[i].userId ?? null : null), synced: true, receivedAt: new Date().toISOString() };
       if (i >= 0) {
         list[i] = { ...list[i], ...record }; // retry or update: no duplicate
         await save(name);
@@ -386,7 +403,8 @@ const server = createServer(async (req, res) => {
   } catch (err) {
     const status = err.status || 500;
     if (status === 500) console.error(err);
-    return send(res, status, { message: status === 500 ? 'Server error' : err.message });
+    if (err.retryAfter) res.setHeader('Retry-After', String(err.retryAfter));
+    return send(res, status, { message: status === 500 ? 'Server error' : err.message, ...(err.fields ? { fields: err.fields } : {}) });
   }
 });
 
